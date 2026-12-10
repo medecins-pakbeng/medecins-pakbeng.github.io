@@ -1714,13 +1714,14 @@ button[onclick^="supprimerItem"], .btn-sortir-lot, #missionBadge button {
 </div>
 
 <!-- ── MODAL CONFIRMATION ENREGISTREMENT ──────────────────────────── -->
-<div id="confirmModal" style="display:none;position:fixed;inset:0;background:rgba(44,26,14,.5);z-index:900;align-items:center;justify-content:center;padding:20px;">
-  <div style="background:var(--creme);border-radius:var(--radius-lg);max-width:480px;width:100%;box-shadow:var(--ombre-lg);overflow:hidden;">
-    <div style="background:var(--brique);color:var(--creme);padding:14px 20px;font-weight:800;font-size:.95rem;display:flex;align-items:center;gap:8px;">
+<!-- Le récapitulatif défile à l'intérieur de la fenêtre : l'en-tête et les boutons restent toujours visibles (retour des médecins, 10 déc. 2026) -->
+<div id="confirmModal" style="display:none;position:fixed;inset:0;background:rgba(44,26,14,.5);z-index:900;align-items:center;justify-content:center;padding:12px;">
+  <div style="background:var(--creme);border-radius:var(--radius-lg);max-width:480px;width:100%;max-height:100%;display:flex;flex-direction:column;box-shadow:var(--ombre-lg);overflow:hidden;">
+    <div style="flex:0 0 auto;background:var(--brique);color:var(--creme);padding:14px 20px;font-weight:800;font-size:.95rem;display:flex;align-items:center;gap:8px;">
       ✅ Vérifier avant d'enregistrer
     </div>
-    <div style="padding:18px 20px;font-size:.88rem;line-height:1.9" id="confirmResume"></div>
-    <div style="padding:0 20px 18px;display:flex;gap:10px;">
+    <div style="flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:18px 20px;font-size:.88rem;line-height:1.9" id="confirmResume"></div>
+    <div style="flex:0 0 auto;padding:12px 20px 18px;display:flex;gap:10px;border-top:1px solid rgba(44,26,14,.12);">
       <button class="btn btn-secondary" style="flex:1" onclick="fermerConfirmModal()">✏️ Corriger</button>
       <button class="btn btn-secondary" style="flex:1" onclick="afficherConsignePatient();montrerConsigne(0)">📱 Consigne</button>
       <button class="btn btn-primary"   style="flex:1" onclick="enregistrerConsultation()">✅ Confirmer</button>
@@ -4178,6 +4179,7 @@ async function confirmerAvantEnregistrement() {
     (notes ? row('Notes', esc(notes.substring(0, 80) + (notes.length > 80 ? '…' : ''))) : '');
 
   document.getElementById('confirmModal').style.display = 'flex';
+  document.getElementById('confirmResume').scrollTop = 0;
 }
 
 function fermerConfirmModal() {
