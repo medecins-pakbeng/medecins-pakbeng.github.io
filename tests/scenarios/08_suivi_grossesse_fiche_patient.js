@@ -38,7 +38,7 @@ const set = (id, v) => { const el = d.getElementById(id); el.value = v; ev(el); 
   // n°5 et n°6 : à revoir + orientation
   const conf1 = await consult(dateIso(-40), 'SOUK', 'Kham', '50', 'Masculin', 'Ban Kham', null, [para], async () => {
     d.getElementById('c_arevoir').checked = true; ev(d.getElementById('c_arevoir'), 'change');
-    d.getElementById('c_arevoir_delai').value = '1 mois'; ev(d.getElementById('c_arevoir_delai'), 'change'); set('c_arevoir_motif', 'contrôle tension');
+    d.getElementById('c_arevoir_unite').value = 'mois'; ev(d.getElementById('c_arevoir_unite'), 'change'); set('c_arevoir_nb', '1'); set('c_arevoir_motif', 'contrôle tension');
     console.log('Échéance affichée :', d.getElementById('arevoirEcheance').textContent);
     d.getElementById('c_orient').checked = true; ev(d.getElementById('c_orient'), 'change');
     set('c_orient_hop', 'Hôpital de Muang Houn'); set('c_orient_motif', 'suspicion appendicite'); d.getElementById('c_orient_accord').value = 'Oui';
@@ -46,7 +46,7 @@ const set = (id, v) => { const el = d.getElementById(id); el.value = v; ev(el); 
   console.log('Confirmation suivi :', (conf1.match(/Suivi.*?(?=Notes|$)/) || [''])[0].slice(0, 200));
   await consult(dateIso(-3), 'VONG', 'Naly', '25', 'Féminin', 'Ban Done', null, [], async () => {
     d.getElementById('c_arevoir').checked = true; ev(d.getElementById('c_arevoir'), 'change');
-    d.getElementById('c_arevoir_delai').value = 'Prochaine mission'; ev(d.getElementById('c_arevoir_delai'), 'change');
+    d.getElementById('c_arevoir_unite').value = 'Prochaine mission'; ev(d.getElementById('c_arevoir_unite'), 'change');
   });
   // n°7 : grossesse
   set('c_nom', 'PHET'); set('c_prenom', 'Mai'); set('c_age', '28'); d.getElementById('c_genre').value = 'Féminin'; ev(d.getElementById('c_genre'), 'change'); await wait(50);

@@ -134,6 +134,8 @@ var stockageDemo = {
 .poso-grid { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .76rem; color: var(--brun-doux); }
 .poso-grid label { display: flex; align-items: center; gap: 3px; font-weight: 600; }
 .poso-grid input.poso-cons { width: 170px !important; text-align: left; }
+.qte-ecart { color: var(--orange); font-weight: 700; white-space: nowrap; }
+.qte-appliquer { margin-left: 4px; padding: 4px 10px; border-radius: 6px; border: 1.5px solid var(--orange); background: #fff3e0; color: var(--orange); font: inherit; font-weight: 700; cursor: pointer; }
 .consigne-ligne { border: 2px solid var(--sable-fonce); border-radius: 12px; padding: 12px; margin-bottom: 12px; page-break-inside: avoid; }
 .consigne-cases { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 10px 0; }
 .consigne-case { border-radius: 10px; text-align: center; padding: 8px 4px; background: #fff8e1; border: 2px solid #ffcc80; }
@@ -1964,7 +1966,10 @@ button[onclick^="supprimerItem"], .btn-sortir-lot, #missionBadge button {
         <div class="field-row">
           <div class="field">
             <div class="field-label">Dans</div>
-            <select id="c_arevoir_delai" onchange="majSuiviUI();autosaverConsultation()"></select>
+            <div style="display:flex;gap:6px">
+              <input type="number" id="c_arevoir_nb" min="1" max="999" inputmode="numeric" value="1" style="flex:0 0 72px;width:72px" oninput="majSuiviUI();autosaverConsultation()">
+              <select id="c_arevoir_unite" style="flex:1 1 auto;min-width:0" onchange="majSuiviUI();autosaverConsultation()"></select>
+            </div>
           </div>
           <div class="field">
             <div class="field-label">Pour</div>
@@ -4059,6 +4064,7 @@ async function restaurerBrouillon() {
       if (p.poso) ecrirePoso(i + 1, p.poso);
       if (l && p.lot) l.dataset.pending = p.lot;   // appliqué quand la liste des lots est prête
       if (p.mol) COMBOS['presc_mol_' + (i+1)]?.setValue(p.mol);
+      marquerQteAuto(i + 1);
     });
     majTranche();
     majPatientIdBadge();
@@ -4089,6 +4095,7 @@ async function confirmerAvantEnregistrement() {
   if (!lieu) { toast('❌ Lieu requis', 'error'); return; }
   if (!med1) { toast('❌ Médecin requis', 'error'); return; }
   if (!nom)  { toast('❌ Nom du patient requis', 'error'); return; }
+  if (document.getElementById('c_arevoir')?.checked && !delaiSaisi()) { toast('❌ Patient à revoir : indiquez le délai', 'error'); document.getElementById('c_arevoir_nb').focus(); return; }
 
   // Date inhabituelle : on demande confirmation (sans bloquer : l'horloge de la tablette peut être fausse).
   // Une date hors de la mission fausse la lecture du rapport de fin de mission.
@@ -4696,24 +4703,50 @@ function libPrescription(p) {
 }
 // Formes délivrées à l'unité de prise : la quantité peut être calculée
 const FORMES_UNITAIRES = /cpr|comprim|g[ée]lule|capsule|sachet|stick|lyophilisat|ovule|suppositoire|ampoule|amp buv|dose/i;
-function calculerQtePoso(i, silencieux) {
+// Quantité donnée par la posologie : { total } (comprimés, gélules…), { aSaisir: true } (flacon, tube, plaquette) ou null
+function qtePoso(i) {
   const mol = COMBOS['presc_mol_' + i]?.getValue() || '';
   const p = lirePoso(i) || {};
   const parJour = POSO_CHAMPS.reduce((a, [, nom]) => a + (p[nom] || 0), 0);
-  const inf = document.getElementById(`presc_pinfo_${i}`);
+  if (!mol || !(parJour > 0) || !p.jours) return null;
+  if (uniteDe(mol) === 'plaquette' || !FORMES_UNITAIRES.test(mol.split(' — ').slice(-1)[0] || '')) return { aSaisir: true };
+  return { parJour, jours: p.jours, total: Math.ceil(parJour * p.jours) };
+}
+// La quantité suit la posologie tant qu'elle n'a pas été tapée à la main (dataset.auto = '1').
+// Une quantité qui vient d'une ordonnance reprise, d'un brouillon ou d'une consultation rouverte
+// la suit aussi quand elle correspond à sa posologie (retour des médecins, 10 déc. 2026).
+function marquerQteAuto(i) {
+  const q = document.getElementById('presc_qty_' + i); if (!q) return;
+  const r = qtePoso(i);
+  q.dataset.auto = r?.total && String(q.value).trim() === String(r.total) ? '1' : '';
+  infoQtePoso(i);
+}
+function calculerQtePoso(i, silencieux) {
   const q = document.getElementById('presc_qty_' + i);
-  let txt = '';
-  if (mol && parJour > 0 && p.jours) {
-    if (uniteDe(mol) === 'plaquette' || !FORMES_UNITAIRES.test(mol.split(' — ').slice(-1)[0] || '')) {
-      txt = 'quantité à saisir (flacon, tube, plaquette…)';
-    } else {
-      const total = Math.ceil(parJour * p.jours);
-      txt = `= ${fmtNbPoso(parJour)}/jour × ${p.jours} j = ${total}`;
-      if (q && (q.value === '' || q.dataset.auto === '1')) { q.value = total; q.dataset.auto = '1'; }
-    }
-  }
-  if (inf) inf.textContent = txt;
+  const r = qtePoso(i);
+  if (r?.total && q && (q.value === '' || q.dataset.auto === '1')) { q.value = r.total; q.dataset.auto = '1'; }
+  infoQtePoso(i);
   if (!silencieux) { majApercuPrescription(); autosaverConsultation(); }
+}
+// Ligne d'information sous la posologie, avec un avertissement quand une quantité tapée à la main ne correspond plus
+function infoQtePoso(i) {
+  const inf = document.getElementById(`presc_pinfo_${i}`); if (!inf) return;
+  const q = document.getElementById('presc_qty_' + i);
+  const r = qtePoso(i);
+  if (!r) { inf.textContent = ''; return; }
+  if (r.aSaisir) { inf.textContent = 'quantité à saisir (flacon, tube, plaquette…)'; return; }
+  const calcul = `= ${fmtNbPoso(r.parJour)}/jour × ${r.jours} j = ${r.total}`;
+  const saisie = String(q?.value ?? '').trim();
+  if (saisie !== '' && saisie !== String(r.total)) {
+    inf.innerHTML = `${esc(calcul)} <span class="qte-ecart">⚠ quantité saisie : ${esc(saisie)}
+      <button type="button" class="qte-appliquer" onclick="appliquerQtePoso(${i})">Mettre ${r.total}</button></span>`;
+  } else inf.textContent = calcul;
+}
+function appliquerQtePoso(i) {
+  const q = document.getElementById('presc_qty_' + i); const r = qtePoso(i);
+  if (!q || !r?.total) return;
+  q.value = r.total; q.dataset.auto = '1';
+  infoQtePoso(i); majApercuPrescription(); autosaverConsultation();
 }
 
 // ── Consigne pour le patient ──
@@ -4857,6 +4890,7 @@ async function reprendrePrescription() {
     ecrirePoso(i, p.posologie || null);
     const q = document.getElementById('presc_qty_' + i); if (q) q.value = p.quantite || '';
     COMBOS['presc_mol_' + i]?.setValue(p.molecule);
+    marquerQteAuto(i);
   });
   toast('✅ Prescription reprise — vérifiez les quantités', 'success');
   setTimeout(() => { majApercuPrescription(); autosaverConsultation(); }, 400);
@@ -4865,14 +4899,37 @@ async function reprendrePrescription() {
 // ═══════════════════════════════════════════════════════════════════
 // SUIVI : PATIENTS À REVOIR, ORIENTATION, GROSSESSE, MÉDICAMENTS HABITUELS
 // ═══════════════════════════════════════════════════════════════════
-const DELAIS_AREVOIR = [['1 semaine', 7], ['2 semaines', 14], ['1 mois', 30], ['3 mois', 91], ['6 mois', 182], ['1 an', 365],
-                        ['Prochaine tournée dans le village', null], ['Prochaine mission', null]];
+// Délai « à revoir » : un nombre + jours / semaines / mois, ou un rendez-vous sans date (retour des médecins, 10 déc. 2026).
+// Il est enregistré en toutes lettres (« 3 semaines », « 2 mois », « Prochaine mission ») ; les anciennes valeurs (« 1 an »…) restent lisibles.
+const UNITES_AREVOIR = ['jours', 'semaines', 'mois'];
+const DELAIS_SANS_DATE = ['Prochaine tournée dans le village', 'Prochaine mission'];
 const REF_HOPITAUX = ['Hôpital de district de Pakbeng', "Hôpital provincial d'Oudomxay", 'Hôpital provincial de Luang Prabang', 'Hôpital à Vientiane'];
 
+function analyserDelai(delai) {
+  const m = String(delai || '').trim().match(/^(\d+)\s*(jours?|semaines?|mois|ans?)$/i);
+  if (!m) return null;
+  const n = parseInt(m[1]), u = m[2].toLowerCase();
+  return u.startsWith('jour') ? { n, unite: 'jours' } : u.startsWith('semaine') ? { n, unite: 'semaines' }
+       : u === 'mois' ? { n, unite: 'mois' } : { n: n * 12, unite: 'mois' };   // « 1 an » → 12 mois
+}
+function libDelai(n, unite) {
+  return unite === 'mois' ? `${n} mois` : `${n} ${n > 1 ? unite : unite.slice(0, -1)}`;
+}
+// Délai saisi dans l'écran de consultation ('' si le nombre manque)
+function delaiSaisi() {
+  const u = document.getElementById('c_arevoir_unite').value;
+  if (DELAIS_SANS_DATE.includes(u)) return u;
+  const n = parseInt(document.getElementById('c_arevoir_nb').value);
+  return n > 0 && n <= 999 ? libDelai(n, u) : '';
+}
 function echeanceARevoir(date, delai) {
-  const j = (DELAIS_AREVOIR.find(d => d[0] === delai) || [])[1];
-  if (!date || !j) return '';
-  const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + j);
+  const a = analyserDelai(delai);
+  if (!date || !a) return '';
+  const d = new Date(date + 'T12:00:00');
+  if (a.unite === 'mois') {
+    const jour = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + a.n);
+    d.setDate(Math.min(jour, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate()));   // 31 janv. + 1 mois → 28/29 févr.
+  } else d.setDate(d.getDate() + a.n * (a.unite === 'semaines' ? 7 : 1));
   return dateLocaleISO(d);
 }
 function fmtDateFR(iso) { return iso ? new Date(iso + 'T12:00:00').toLocaleDateString('fr-FR') : ''; }
@@ -4880,7 +4937,7 @@ function fmtDateFR(iso) { return iso ? new Date(iso + 'T12:00:00').toLocaleDateS
 function lireSuivi() {
   const s = {};
   if (document.getElementById('c_arevoir')?.checked) {
-    const delai = document.getElementById('c_arevoir_delai').value;
+    const delai = delaiSaisi();
     s.aRevoir = { delai, motif: document.getElementById('c_arevoir_motif').value.trim(), echeance: echeanceARevoir(document.getElementById('c_date').value, delai) };
   }
   if (document.getElementById('c_orient')?.checked) {
@@ -4897,7 +4954,10 @@ function lireSuivi() {
 function ecrireSuivi(c) {
   const ar = c?.aRevoir, or = c?.orientation, g = c?.grossesse;
   document.getElementById('c_arevoir').checked = !!ar;
-  document.getElementById('c_arevoir_delai').value = ar?.delai || '1 mois';
+  const a = analyserDelai(ar?.delai);
+  const u = DELAIS_SANS_DATE.includes(ar?.delai) ? ar.delai : a ? a.unite : 'mois';
+  document.getElementById('c_arevoir_unite').value = u;
+  document.getElementById('c_arevoir_nb').value = a ? a.n : 1;
   document.getElementById('c_arevoir_motif').value = ar?.motif || '';
   document.getElementById('c_orient').checked = !!or;
   document.getElementById('c_orient_hop').value = or?.hopital || '';
@@ -4912,8 +4972,13 @@ function majSuiviUI() {
   const ar = document.getElementById('c_arevoir').checked;
   document.getElementById('arevoirChamps').style.display = ar ? '' : 'none';
   document.getElementById('orientChamps').style.display = document.getElementById('c_orient').checked ? '' : 'none';
-  const ech = echeanceARevoir(document.getElementById('c_date').value, document.getElementById('c_arevoir_delai').value);
-  document.getElementById('arevoirEcheance').textContent = ar ? (ech ? `Échéance : ${fmtDateFR(ech)}` : 'Le patient apparaîtra dans la liste « Patients à revoir » de son village.') : '';
+  const sansDate = DELAIS_SANS_DATE.includes(document.getElementById('c_arevoir_unite').value);
+  document.getElementById('c_arevoir_nb').style.display = sansDate ? 'none' : '';
+  const delai = delaiSaisi();
+  const ech = echeanceARevoir(document.getElementById('c_date').value, delai);
+  document.getElementById('arevoirEcheance').textContent = !ar ? ''
+    : !delai ? '⚠ Indiquez dans combien de jours, semaines ou mois.'
+    : ech ? `Échéance : ${fmtDateFR(ech)}` : 'Le patient apparaîtra dans la liste « Patients à revoir » de son village.';
 }
 function libGrossesse(g) { return !g ? '' : g.statut + (g.semaines ? ` (${g.semaines} SA)` : ''); }
 function libARevoir(a) { return !a ? '' : [a.delai, a.echeance ? 'échéance ' + fmtDateFR(a.echeance) : '', a.motif].filter(Boolean).join(' — ') + (a.fait ? ' (retiré de la liste)' : ''); }
@@ -4926,9 +4991,9 @@ function resumeSuivi(c) {
   return t;
 }
 async function initSuivi() {
-  const sel = document.getElementById('c_arevoir_delai');
-  sel.innerHTML = DELAIS_AREVOIR.map(([d]) => `<option>${esc(d)}</option>`).join('');
-  sel.value = '1 mois';
+  const sel = document.getElementById('c_arevoir_unite');
+  sel.innerHTML = [...UNITES_AREVOIR, ...DELAIS_SANS_DATE].map(d => `<option>${esc(d)}</option>`).join('');
+  sel.value = 'mois';
   const hop = await getParam('hopitaux', REF_HOPITAUX);
   document.getElementById('listeHopitaux').innerHTML = (hop || []).map(x => `<option value="${esc(x)}">`).join('');
   document.getElementById('c_date').addEventListener('change', majSuiviUI);
@@ -5741,6 +5806,7 @@ async function modifierConsultation(id, contexte) {
     ecrirePoso(i + 1, p.posologie || null);
     if (l && p.lotForce) l.dataset.pending = p.lotForce;
     if (p.molecule) COMBOS['presc_mol_' + (i + 1)]?.setValue(p.molecule);
+    marquerQteAuto(i + 1);
   });
   try { majTranche(); majPatientIdBadge(); } catch(e) {}
 
@@ -6118,7 +6184,7 @@ async function initPrescription() {
     tr.innerHTML = `
       <td class="presc-num">${i}</td>
       <td class="presc-combo"><input type="text" id="presc_mol_${i}" placeholder="Taper le médicament…"></td>
-      <td><input type="number" id="presc_qty_${i}" min="0" placeholder="Qté" oninput="this.dataset.auto='';majApercuPrescription();autosaverConsultation()"
+      <td><input type="number" id="presc_qty_${i}" min="0" placeholder="Qté" oninput="this.dataset.auto='';infoQtePoso(${i});majApercuPrescription();autosaverConsultation()"
         style="width:80px;border:1.5px solid #dde3e0;border-radius:6px;padding:7px 8px;font-size:.82rem"></td>
       <td>
         <select id="presc_lot_${i}" disabled onchange="majApercuPrescription()"
