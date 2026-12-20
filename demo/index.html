@@ -741,6 +741,9 @@ select {
 .presc-table tr:last-child td {
   border-bottom:       none;
 }
+.presc-unite { margin-left: 5px; font-size: .78rem; font-weight: 700; color: var(--brun-doux); }
+.preleve-sur { font-weight: 800; color: var(--brun); }
+#commandeBody tr.cmd-groupe td { background: var(--sable); font-weight: 800; font-size: .8rem; color: var(--brun); padding: 6px 10px; }
 .presc-table input, .presc-table select {
   font-weight:       500;
   width:       100%;
@@ -4155,8 +4158,8 @@ async function confirmerAvantEnregistrement() {
     if (a && a.manque > 0) nbManques++;
     if (allergieConcernee(mol, document.getElementById('c_allergies')?.value)) alertesAllergie.push(mol);
     const ag = alerteGrossesse(mol); if (ag) alertesGrossesse.push(`${mol} — ${ag}`);
-    presc.push(`${esc(mol)}${qty ? ' ×' + qty + (uniteDe(mol) === 'plaquette' ? ' plaq.' : '') : ''}${lirePoso(i) ? ' <span style="font-weight:500;color:var(--brun-doux)">(' + esc(resumePoso(lirePoso(i))) + ')</span>' : ''}` +
-      (a ? `<br><span style="font-size:.75rem;font-weight:500;color:${a.manque > 0 ? 'var(--orange)' : 'var(--brun-clair)'}">↳ ${esc(resumePrelevements(a.prelevements, a.manque))}</span>`
+    presc.push(`${esc(mol)}${qty ? ' ×' + qty + ' ' + uniteDelivrance(mol, +qty) : ''}${lirePoso(i) ? ' <span style="font-weight:500;color:var(--brun-doux)">(' + esc(resumePoso(lirePoso(i))) + ')</span>' : ''}` +
+      (a ? `<br><span class="preleve-sur" style="font-size:.78rem${a.manque > 0 ? ';color:var(--orange)' : ''}">↳ Prélevé sur : ${esc(resumePrelevements(a.prelevements, a.manque))}</span>`
          : `<br><span style="font-size:.75rem;font-weight:500;color:var(--brun-clair)">↳ sans quantité : noté au dossier, rien n'est retiré du stock</span>`));
   }
 
@@ -4343,6 +4346,7 @@ function effacerConsultation() {
     if (q) q.value = '';
     const ap = document.getElementById('presc_apercu_' + i);
     if (ap) ap.innerHTML = '';
+    const un = document.getElementById('presc_unite_' + i); if (un) un.textContent = '';
     ecrirePoso(i, null);
     if (q) q.dataset.auto = '';
     const rp = document.getElementById('presc_poso_row_' + i); if (rp) rp.style.display = 'none';
@@ -4730,12 +4734,14 @@ function calculerQtePoso(i, silencieux) {
 }
 // Ligne d'information sous la posologie, avec un avertissement quand une quantité tapée à la main ne correspond plus
 function infoQtePoso(i) {
+  majUniteQte(i);
   const inf = document.getElementById(`presc_pinfo_${i}`); if (!inf) return;
   const q = document.getElementById('presc_qty_' + i);
   const r = qtePoso(i);
   if (!r) { inf.textContent = ''; return; }
   if (r.aSaisir) { inf.textContent = 'quantité à saisir (flacon, tube, plaquette…)'; return; }
-  const calcul = `= ${fmtNbPoso(r.parJour)}/jour × ${r.jours} j = ${r.total}`;
+  const mol = COMBOS['presc_mol_' + i]?.getValue() || '';
+  const calcul = `= ${fmtNbPoso(r.parJour)}/jour × ${r.jours} j = ${r.total} ${uniteDelivrance(mol, r.total)}`;
   const saisie = String(q?.value ?? '').trim();
   if (saisie !== '' && saisie !== String(r.total)) {
     inf.innerHTML = `${esc(calcul)} <span class="qte-ecart">⚠ quantité saisie : ${esc(saisie)}
@@ -4789,7 +4795,7 @@ function afficherConsigne(nom, date, lignes) {
         </div>
         <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:1rem;font-weight:700;color:var(--brun)">
           ${l.p.jours ? `<span>📆 ${l.p.jours} jour${l.p.jours > 1 ? 's' : ''} · <span class="lao" style="display:inline">${l.p.jours} ມື້</span></span>` : ''}
-          ${l.q ? `<span>📦 ${esc(l.q)} ${uniteDe(l.mol) === 'plaquette' ? 'plaquette(s)' : ''}</span>` : ''}
+          ${l.q ? `<span>📦 ${esc(l.q)} ${uniteDelivrance(l.mol, +l.q)}</span>` : ''}
         </div>
         ${l.p.consigne ? `<div style="margin-top:6px;font-size:.92rem;color:var(--brun)">ℹ️ ${esc(l.p.consigne)}</div>` : ''}
       </div>`;
@@ -6093,7 +6099,7 @@ async function majLotsDisponibles(ligne) {
     candidats.forEach(l => {
       const o = document.createElement('option');
       o.value = l.lot;
-      o.textContent = `${l.lot} · ${l.restant} ${libUnite(mol, l.restant)}${l.statut === 'bientot' ? ' ⚠' : ''}${l.statut === 'averifier' ? ' (date à vérifier)' : ''}`;
+      o.textContent = `${l.lot} · ${l.restant} ${uniteDelivrance(mol, l.restant, true)}${l.statut === 'bientot' ? ' ⚠' : ''}${l.statut === 'averifier' ? ' (date à vérifier)' : ''}`;
       sel.appendChild(o);
     });
     if (pending && candidats.some(l => l.lot === pending)) sel.value = pending;
@@ -6103,6 +6109,7 @@ async function majLotsDisponibles(ligne) {
   const rp = document.getElementById('presc_poso_row_' + ligne);
   if (rp) rp.style.display = mol ? '' : 'none';
   if (mol) calculerQtePoso(ligne, true);
+  majUniteQte(ligne);
   majApercuPrescription();
 }
 
@@ -6163,11 +6170,11 @@ function majApercuPrescription() {
       const alerteAll = (allergie ? `<div style="color:var(--rouge);font-weight:800">⛔ Allergie signalée : ${esc(allergie.toLowerCase())}</div>` : '') + htmlAlerteGrossesse(a.molecule);
       const detail = a.prelevements.map(p => `${p.lot} (${p.quantite})`).join(' + ');
       if (a.manque > 0) {
-        el.innerHTML = `<span style="color:var(--orange);font-weight:700">⚠ Stock disponible : ${Math.max(a.quantite - a.manque, 0)} ${libUnite(a.molecule, 2)} — ${a.manque} à régulariser</span>`
-          + (detail ? `<br><span style="color:var(--brun-clair)">Prélevé sur : ${esc(detail)}</span>` : '');
+        el.innerHTML = `<span style="color:var(--orange);font-weight:700">⚠ Stock disponible : ${Math.max(a.quantite - a.manque, 0)} ${uniteDelivrance(a.molecule, 2)} — ${a.manque} à régulariser</span>`
+          + (detail ? `<br><span class="preleve-sur">Prélevé sur : ${esc(detail)}</span>` : '');
         if (alerteAll) el.innerHTML = alerteAll + el.innerHTML;
       } else {
-        el.innerHTML = alerteAll + `<span style="color:var(--brun-clair)">Prélevé sur : ${esc(detail)}</span>`;
+        el.innerHTML = alerteAll + `<span class="preleve-sur">Prélevé sur : ${esc(detail)}</span>`;
       }
     }
   }, 250);
@@ -6184,8 +6191,8 @@ async function initPrescription() {
     tr.innerHTML = `
       <td class="presc-num">${i}</td>
       <td class="presc-combo"><input type="text" id="presc_mol_${i}" placeholder="Taper le médicament…"></td>
-      <td><input type="number" id="presc_qty_${i}" min="0" placeholder="Qté" oninput="this.dataset.auto='';infoQtePoso(${i});majApercuPrescription();autosaverConsultation()"
-        style="width:80px;border:1.5px solid #dde3e0;border-radius:6px;padding:7px 8px;font-size:.82rem"></td>
+      <td style="white-space:nowrap"><input type="number" id="presc_qty_${i}" min="0" placeholder="Qté" oninput="this.dataset.auto='';infoQtePoso(${i});majApercuPrescription();autosaverConsultation()"
+        style="width:64px;border:1.5px solid #dde3e0;border-radius:6px;padding:7px 8px;font-size:.82rem"><span id="presc_unite_${i}" class="presc-unite"></span></td>
       <td>
         <select id="presc_lot_${i}" disabled onchange="majApercuPrescription()"
           style="width:100%;border:1.5px solid #dde3e0;border-radius:6px;padding:7px 8px;font-size:.78rem;background:#fff;font-family:var(--font);color:var(--brun)">
@@ -7026,6 +7033,32 @@ function libUnite(mol, n) {
   if (u === 'plaquette') return n === 1 ? 'plaquette' : 'plaq.';
   return 'u.';
 }
+// Unité de délivrance en prescription, tirée de la forme du médicament (retour de la pharmacienne, 20 déc. 2026) :
+// 90 comprimés, 2 flacons… Les contraceptifs restent en plaquettes. court : pour la case Quantité (cp, gél., flacon…).
+const UNITES_FORME = [
+  [/lyophilisat/i, 'lyophilisat', 'lyoph.'], [/cpr|comprim/i, 'comprimé', 'cp'], [/g[ée]lule/i, 'gélule', 'gél.'],
+  [/caps/i, 'capsule', 'caps.'], [/sachet/i, 'sachet', 'sachet'], [/ovule/i, 'ovule', 'ovule'],
+  [/suppositoire/i, 'suppositoire', 'suppo.'], [/amp/i, 'ampoule', 'amp.'], [/bandelette/i, 'bandelette', 'band.'],
+  [/dose/i, 'unidose', 'unid.'], [/pommade|cr[èe]me|\bgel\b/i, 'tube', 'tube'], [/spray/i, 'spray', 'spray'],
+  [/collyre|susp|\bsol\b|solution|flacon/i, 'flacon', 'flacon'], [/\bpot\b/i, 'pot', 'pot'], [/\btest\b/i, 'test', 'test'],
+];
+function uniteDelivrance(mol, n, court) {
+  const pl = Number(n) > 1;
+  if (uniteDe(mol) === 'plaquette') return court ? (pl ? 'plaq.' : 'plaquette') : (pl ? 'plaquettes' : 'plaquette');
+  const parts = String(mol || '').split(' — ');
+  const forme = parts.length > 1 ? parts[parts.length - 1] : parts[0];
+  const u = UNITES_FORME.find(([re]) => re.test(forme));
+  const [lg, ct] = u ? [u[1], u[2]] : ['unité', 'u.'];
+  if (court) return pl && !/\.$|^cp$/.test(ct) ? ct + 's' : ct;
+  return pl ? lg + 's' : lg;
+}
+// Unité affichée à côté de la case Quantité
+function majUniteQte(i) {
+  const el = document.getElementById('presc_unite_' + i); if (!el) return;
+  const mol = COMBOS['presc_mol_' + i]?.getValue() || '';
+  const q = document.getElementById('presc_qty_' + i);
+  el.textContent = mol ? uniteDelivrance(mol, parseInt(q?.value) || 2, true) : '';
+}
 async function chargerFiches() {
   const all = await dbGetAll('stock_config');
   _stockConfigs = {};
@@ -7279,10 +7312,10 @@ async function chargerCommande() {
     }
   });
 
-  // Trier par urgence puis stock croissant
+  // Trier par urgence, puis par ordre alphabétique dans chaque groupe (retour de la pharmacienne, 20 déc. 2026)
   const ordreUrgence = { critique: 0, haute: 1, normale: 2 };
   _commandeData.sort((a, b) =>
-    (ordreUrgence[a.urgence] - ordreUrgence[b.urgence]) || (a.stock - b.stock)
+    (ordreUrgence[a.urgence] - ordreUrgence[b.urgence]) || a.molecule.localeCompare(b.molecule, 'fr')
   );
 
   // KPIs
@@ -7327,7 +7360,16 @@ function afficherCommande(data) {
     normale:  '<span class="badge badge-blue">📋 Normale</span>',
   };
 
+  const titresGroupe = { critique: '⛔ Rupture', haute: '⚠ Urgence haute', normale: '📋 Commande normale' };
+  let groupe = null;
   data.forEach(d => {
+    if (d.urgence !== groupe) {
+      groupe = d.urgence;
+      const th = document.createElement('tr');
+      th.className = 'cmd-groupe';
+      th.innerHTML = `<td colspan="7">${titresGroupe[groupe] || ''} (${data.filter(x => x.urgence === groupe).length})</td>`;
+      tbody.appendChild(th);
+    }
     const stockColor = d.stock <= 0 ? 'var(--brique)' : d.stock <= Math.floor(d.stockMin / 2) ? 'var(--orange)' : 'var(--brun-doux)';
     const tr = document.createElement('tr');
     tr.setAttribute('data-mol', d.molecule);
@@ -8145,7 +8187,7 @@ async function exporterMission() {
     const rowsCmd = Object.values(_stockConfigs).filter(f => f.suivi !== false && f.stockMinimal != null)
       .map(f => ({ f, stock: dispoFin[f.molecule] || 0 }))
       .filter(x => x.stock <= x.f.stockMinimal)
-      .sort((a, b) => a.stock - b.stock)
+      .sort((a, b) => a.f.molecule.localeCompare(b.f.molecule, 'fr'))
       .map(({ f, stock }) => {
         const q = f.stockConfort != null ? Math.max(f.stockConfort - stock, 0) : '';
         if (q !== '' && f.prixFR != null) cmdFR += q * f.prixFR;
