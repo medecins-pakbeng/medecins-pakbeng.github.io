@@ -34,7 +34,7 @@ const ev = (el, t) => el.dispatchEvent(new w.Event(t, { bubbles: true }));
   w.eval("goScreen('stock')"); await wait(1000);
   const stockTxt = d.getElementById('stockBody').textContent.replace(/\s+/g, ' ');
   console.log('Stock — plaquettes affiché :', /DESOGESTREL.*?plaq\./.test(stockTxt), '| non suivi :', /AC FOLIQUE — 5 mg — cpr non suivi/.test(stockTxt));
-  console.log('Alertes accueil sans AC FOLIQUE commander :', !d.getElementById('alerteList').textContent.includes('AC FOLIQUE — 5 mg — cpr — commander'));
+  console.log('Alertes accueil sans AC FOLIQUE commander :', !(await w.eval('alertesStockAccueil()')).commander.includes(MOL3));
   // Prescription unité
   w.eval("goScreen('consultation')"); await wait(200);
   w.eval(`COMBOS.presc_mol_1.setValue(${JSON.stringify(MOL)})`); await wait(500);

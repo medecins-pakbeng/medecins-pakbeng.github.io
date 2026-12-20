@@ -41,6 +41,7 @@ const R = require('./_relais');
   console.log('Ligne Amlor :', await etat(1));
   console.log('Ligne contraceptif :', await etat(2));
   console.log('Ligne 1 comprimé :', await etat(3));
+  console.log('Pendant la frappe :', await p.evaluate(() => { const c = COMBOS.presc_mol_4; c.inputEl.value = 'amo'; c.inputEl.dispatchEvent(new Event('input')); majUniteQte(4); return `unité « ${document.getElementById('presc_unite_4').textContent} »`; }));
   console.log('Option de lot :', await p.evaluate(() => [...document.getElementById('presc_lot_1').options].slice(1, 2).map(o => o.textContent).join('')));
 
   // ── 3. Récapitulatif et consigne ──

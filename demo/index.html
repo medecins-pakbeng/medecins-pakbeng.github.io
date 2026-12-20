@@ -1016,6 +1016,26 @@ table.data-table tr:last-child td {
   color:       var(--rouge);
 }
 
+/* ── MÉDICAMENTS DISPONIBLES (ACCUEIL) ─────────────────────────── */
+.dispo-banner { display: none; background: var(--creme); border: 1px solid var(--sable-fonce); border-radius: var(--radius); box-shadow: var(--ombre-card); padding: 11px 14px; margin-bottom: 14px; }
+.dispo-banner.visible { display: block; }
+.dispo-titre { display: flex; justify-content: space-between; align-items: center; cursor: pointer; user-select: none; font-weight: 800; font-size: .9rem; color: var(--vert); }
+.dispo-chevron { font-size: .9rem; display: inline-block; transition: transform .2s; transform: rotate(-90deg); }
+.dispo-banner.ouvert .dispo-chevron { transform: rotate(0deg); }
+.dispo-search { width: 100%; margin: 10px 0 6px; border: 1.5px solid var(--sable-fonce); border-radius: 8px; padding: 9px 12px; font-size: .88rem; font-family: var(--font); color: var(--brun); background: #fff; }
+.dispo-liste { list-style: none; margin: 0; padding: 0; max-height: 55vh; overflow-y: auto; }
+.dispo-liste li { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 6px 2px; border-bottom: 1px solid var(--sable-fonce); font-size: .84rem; color: var(--brun); }
+.dispo-liste li:last-child { border-bottom: none; }
+.dispo-liste .dci { font-weight: 800; }
+.dispo-liste .forme { color: var(--brun-doux); }
+.dispo-liste .nc { font-style: italic; color: var(--brun-doux); }
+.dispo-liste .qte { flex: none; font-weight: 800; white-space: nowrap; color: var(--vert); }
+.dispo-liste .qte.bas { color: var(--orange); }
+.dispo-alertes { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: .8rem; font-weight: 700; }
+.dispo-alertes:empty { display: none; }
+.dispo-alertes a { color: var(--rouge); cursor: pointer; text-decoration: underline; }
+.dispo-alertes a.cmd { color: var(--orange); }
+
 /* ── STOCK INPUT ────────────────────────────────────────────────── */
 .stock-input {
   background:       #fff;
@@ -1442,14 +1462,17 @@ button[onclick^="supprimerItem"], .btn-sortir-lot, #missionBadge button {
     </div>
   </div>
 
-  <!-- Alertes stock (repliées) -->
-  <div id="alerteBanner" class="alert-banner">
-    <div class="alert-banner-title" onclick="toggleAlerteBanner()"
-      style="cursor:pointer;display:flex;justify-content:space-between;align-items:center;user-select:none">
-      <span>⛔ Alertes stock médicaments</span>
-      <span id="alerteBannerChevron" style="font-size:.9rem;transition:transform .2s;display:inline-block">▾</span>
+  <!-- Médicaments disponibles (repliés) — demande de la pharmacienne, 20 déc. 2026 -->
+  <div id="dispoBanner" class="dispo-banner">
+    <div class="dispo-titre" onclick="toggleDispoAccueil()">
+      <span>💊 Médicaments disponibles (<span id="dispoNb">0</span>)</span>
+      <span id="dispoChevron" class="dispo-chevron">▾</span>
     </div>
-    <ul id="alerteList" style="display:none;margin-top:6px"></ul>
+    <div id="dispoCorps" style="display:none">
+      <input type="text" id="dispoSearch" class="dispo-search" placeholder="🔍 Chercher (DCI ou nom commercial)…" oninput="afficherDispoAccueil()">
+      <ul id="dispoListe" class="dispo-liste"></ul>
+    </div>
+    <div id="dispoAlertes" class="dispo-alertes"></div>
   </div>
 
   <!-- ── KPIs ─────────────────────────────────────────────────────── -->
@@ -3167,6 +3190,7 @@ function goScreen(name) {
   document.getElementById('btnPlus')?.classList.toggle('visible', ENFANTS_PLUS.includes(name));
   if (name === 'accueil') {
     try { majCompteurARevoir(); } catch(e) {}
+    majAccueilStock().catch(e => console.warn('[Accueil] médicaments disponibles', e));
     back.classList.remove('visible');
     sub.textContent = 'Dispensaire médical humanitaire';
   } else {
@@ -6725,6 +6749,11 @@ async function chargerStock() {
     trMol.addEventListener('click', e => { if (!e.target.closest('button')) ouvrirCarteStock(trMol, molIdx, nbLots); });
     trMol.setAttribute('data-mol', mol);
     trMol.setAttribute('data-mol-idx', molIdx);
+    // Repères du filtre d'alertes, lot par lot (avant : un médicament à plusieurs lots affichait « N lots »
+    // et le filtre « Périmés » ne voyait pas son lot périmé)
+    const enStock = st => lotsArr.some(l => l.statut === st && l.restant > 0);
+    trMol.dataset.perime  = enStock('perime')  ? '1' : '';
+    trMol.dataset.bientot = enStock('bientot') ? '1' : '';
     trMol.innerHTML = `
       <td class="c-nom" style="font-weight:700;font-size:.84rem;line-height:1.3">
       <span id="lot-toggle-${molIdx}" class="lot-toggle${nbLots > 1 ? '' : ' carte-seul'}" style="margin-right:4px;color:var(--brun-clair);font-size:.75rem">▶</span>
@@ -6774,15 +6803,8 @@ async function chargerStock() {
   // Mettre à jour le filtre et le compteur
   setTimeout(() => filtrerStock(), 50);
 
-  // Alertes bannière accueil
-  const banner = document.getElementById('alerteBanner');
-  const list   = document.getElementById('alerteList');
-  if (alertes.length > 0) {
-    list.innerHTML = alertes.map(a => `<li>${esc(a)}</li>`).join('');
-    banner.classList.add('visible');
-  } else {
-    banner.classList.remove('visible');
-  }
+  // Accueil : médicaments disponibles et alertes
+  majAccueilStock().catch(e => console.warn('[Accueil] médicaments disponibles', e));
 }
 
 async function sortirLotPerime(molecule, lot, quantite, datePeremption) {
@@ -6833,8 +6855,8 @@ function filtrerStock() {
     let matchAlerte = true;
     if (alerte) {
       const alerteCell = tr.querySelector('td.c-alerte')?.innerHTML || '';
-      if (alerte === 'perime')    matchAlerte = alerteCell.includes('Périmé');
-      if (alerte === 'bientot')   matchAlerte = alerteCell.includes('2 mois');
+      if (alerte === 'perime')    matchAlerte = tr.dataset.perime === '1' || alerteCell.includes('Périmé');
+      if (alerte === 'bientot')   matchAlerte = tr.dataset.bientot === '1' || alerteCell.includes('2 mois');
       if (alerte === 'commander') {
         // Chercher dans la dernière cellule (À commander)
         const cmdCell = tr.querySelector('td.c-cmd')?.innerHTML || '';
@@ -7055,9 +7077,10 @@ function uniteDelivrance(mol, n, court) {
 // Unité affichée à côté de la case Quantité
 function majUniteQte(i) {
   const el = document.getElementById('presc_unite_' + i); if (!el) return;
-  const mol = COMBOS['presc_mol_' + i]?.getValue() || '';
+  const combo = COMBOS['presc_mol_' + i], mol = combo?.getValue() || '';
   const q = document.getElementById('presc_qty_' + i);
-  el.textContent = mol ? uniteDelivrance(mol, parseInt(q?.value) || 2, true) : '';
+  // Seulement pour un médicament choisi dans la liste (pas pendant la frappe)
+  el.textContent = mol && (combo.items || []).includes(mol) ? uniteDelivrance(mol, parseInt(q?.value) || 2, true) : '';
 }
 async function chargerFiches() {
   const all = await dbGetAll('stock_config');
@@ -7991,16 +8014,65 @@ async function chargerKPIs() {
 }
 
 // ═══════════════════════════════════════════════════════════════════
-// BANDEAU D'ALERTES DE L'ACCUEIL
+// ACCUEIL : MÉDICAMENTS DISPONIBLES (demande de la pharmacienne, 20 déc. 2026)
+// À la place de l'ancien bandeau « Alertes stock médicaments » : la liste des médicaments qui peuvent être
+// prescrits (lots en stock, non périmés, comme la délivrance automatique), avec le nom commercial à côté
+// de la DCI et la quantité restante ; dessous, deux liens : page Stock filtrée sur les périmés, proposition de commande.
 // ═══════════════════════════════════════════════════════════════════
-
-function toggleAlerteBanner() {
-  const list    = document.getElementById('alerteList');
-  const chevron = document.getElementById('alerteBannerChevron');
-  if (!list) return;
-  const open = list.style.display !== 'none';
-  list.style.display    = open ? 'none' : 'block';
-  chevron.style.transform = open ? 'rotate(-90deg)' : 'rotate(0deg)';
+let _dispoAccueil = [];
+// Alertes du stock : médicaments de la proposition de commande (comme l'écran) et médicaments avec des lots périmés en stock
+async function alertesStockAccueil(configs, moteur) {
+  configs = configs || await dbGetAll('stock_config');
+  moteur  = moteur  || await calculerStock();
+  return {
+    commander: donneesCommande(configs, moteur).map(d => d.molecule),   // comme l'écran « Proposition de commande »
+    perimes:   Object.entries(moteur).filter(([, lots]) => Object.values(lots).some(l => l.statut === 'perime' && l.restant > 0)).map(([m]) => m),
+  };
+}
+async function majAccueilStock() {
+  const [configs, moteur, liste] = await Promise.all([dbGetAll('stock_config'), calculerStock(), getParam('molecules', REF.molecules)]);
+  _stockConfigs = {}; configs.forEach(c => { _stockConfigs[c.molecule] = c; });
+  const connus = new Set(liste);
+  _dispoAccueil = Object.entries(moteur)
+    .filter(([m]) => connus.has(m))   // un nom hors liste n'est pas proposé à la prescription
+    .map(([m, lots]) => ({ molecule: m, quantite: lotsFEFO(lots).reduce((a, l) => a + l.restant, 0) }))
+    .filter(x => x.quantite > 0)
+    .sort((a, b) => a.molecule.localeCompare(b.molecule, 'fr'));
+  const al = await alertesStockAccueil(configs, moteur);
+  const banner = document.getElementById('dispoBanner'); if (!banner) return;
+  document.getElementById('dispoNb').textContent = _dispoAccueil.length;
+  const liens = [];
+  if (al.perimes.length)   liens.push(`<a onclick="voirAlertesStock('perime')">⛔ ${al.perimes.length} médicament${al.perimes.length > 1 ? 's' : ''} avec des lots périmés</a>`);
+  if (al.commander.length) liens.push(`<a class="cmd" onclick="goScreen('commande')">⚡ Proposition de commande : ${al.commander.length} médicament${al.commander.length > 1 ? 's' : ''}</a>`);
+  document.getElementById('dispoAlertes').innerHTML = liens.join('');
+  banner.classList.toggle('visible', _dispoAccueil.length > 0 || liens.length > 0);
+  afficherDispoAccueil();
+}
+function afficherDispoAccueil() {
+  const ul = document.getElementById('dispoListe'); if (!ul) return;
+  const sansAccent = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const q = sansAccent(document.getElementById('dispoSearch')?.value).trim();
+  const mots = t => sansAccent(t).split(/[\s\-\/\(&,]+/);
+  const l = _dispoAccueil.filter(x => !q || mots(x.molecule).some(w => w.startsWith(q)) || mots(princepsDe(x.molecule)).some(w => w.startsWith(q)));
+  ul.innerHTML = l.length ? l.map(x => {
+    const [dci, ...reste] = x.molecule.split(' — ');
+    const nc = princepsDe(x.molecule), f = ficheDe(x.molecule);
+    const bas = f.suivi !== false && f.stockMinimal != null && x.quantite <= f.stockMinimal;
+    return `<li data-mol="${esc(x.molecule)}"><span><span class="dci">${esc(dci)}</span>${reste.length ? ` <span class="forme">${esc(reste.join(' '))}</span>` : ''}${nc ? ` — <span class="nc">${esc(nc)}</span>` : ''}</span>`
+      + `<span class="qte${bas ? ' bas' : ''}">${x.quantite} ${esc(uniteDelivrance(x.molecule, x.quantite, true))}</span></li>`;
+  }).join('') : '<li style="color:var(--brun-clair)">Aucun médicament disponible ne correspond</li>';
+}
+function toggleDispoAccueil() {
+  const b = document.getElementById('dispoBanner'), c = document.getElementById('dispoCorps'); if (!b || !c) return;
+  const ouvert = c.style.display === 'none';
+  c.style.display = ouvert ? 'block' : 'none';
+  b.classList.toggle('ouvert', ouvert);
+}
+// Lien « périmés » de l'accueil : page Stock avec le filtre correspondant
+function voirAlertesStock(filtre) {
+  const s = document.getElementById('stockFiltreAlerte'); if (s) s.value = filtre;
+  const r = document.getElementById('stockSearch'); if (r) r.value = '';
+  goScreen('stock');
 }
 
 // ═══════════════════════════════════════════════════════════════════
