@@ -8653,14 +8653,17 @@ function planifierSauvegardeAuto() {
 });
 
 // Au démarrage : l'app est vide alors qu'elle contenait des consultations ?
+// Seul le compteur de consultations le prouve (il reste dans les préférences du navigateur quand la base est effacée).
+// Une sauvegarde déjà faite ne suffit pas : une tablette neuve, sans consultation, sauvegardée une fois,
+// déclenchait une fausse alerte (constat sur la tablette du dispensaire, 20 déc. 2026).
 async function verifierPerteDonnees() {
   const n = (await dbGetAll('consultations')).length;
   const connu = parseInt(localStorage.getItem('nbConsultationsConnu')) || 0;
   if (n > 0) { if (n > connu) localStorage.setItem('nbConsultationsConnu', String(n)); return; }
-  if (connu > 0 || localStorage.getItem('dernierExport')) {
+  if (connu > 0) {
     const der = localStorage.getItem('dernierExport');
     const ok = await confirmer(
-      `Cette tablette contenait ${connu ? connu + ' consultation(s)' : 'des données'}, mais l'application est vide.` +
+      `Cette tablette contenait ${connu} consultation(s), mais l'application est vide.` +
       (der ? `\n\nDernière sauvegarde : ${new Date(der).toLocaleDateString('fr-FR')}.` : '') +
       `\n\nRestaurez la dernière sauvegarde pour récupérer les données.`,
       { titre: '⚠ Les données semblent avoir disparu', ok: 'Restaurer une sauvegarde', annuler: 'Plus tard', danger: true });
