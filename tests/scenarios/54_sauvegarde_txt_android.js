@@ -7,7 +7,7 @@ const R = require('./_relais');
 const commeChromeAndroid = p => p.evaluate(() => {
   navigator.canShare = o => !!(o && o.files) && o.files.every(f => f.type !== 'application/json' && !/\.json$/i.test(f.name));
   window.__partage = null;
-  navigator.share = async o => { const f = o.files[0]; window.__partage = { nom: f.name, type: f.type, texte: await f.text() }; };
+  navigator.share = async o => { const f = o.files[0]; window.__partage = { nom: f.name, type: f.type, texte: await f.text(), cles: Object.keys(o).join(',') }; };
   majBoutonDrive();
 });
 (async () => {
@@ -23,6 +23,7 @@ const commeChromeAndroid = p => p.evaluate(() => {
     return { nom: p.nom.replace(/\d{4}-\d\d-\d\d_\d\dh\d\d/, 'DATE'), type: p.type, memeContenu: d.consultations.length === ref.consultations.length && d.appName === ref.appName,
       provenance: d.provenance?.role, aJour: document.getElementById('kpiExportLabel')?.textContent || localStorage.getItem('dernierExport')?.slice(0, 10) === dateAujourdhui() };
   });
+  console.log('Contenu du partage :', await tab.evaluate(() => window.__partage.cles), '(pas de titre : Drive garderait le titre comme nom de fichier)');
   console.log('Fichier partagé :', part.nom, '|', part.type, '| même contenu :', part.memeContenu, '| provenance :', part.provenance, '| sauvegarde notée :', !!part.aJour);
   const texte = await tab.evaluate(() => window.__partage.texte);
   R.fs.writeFileSync(R.chemin('Pakbeng_tablette_vendredi.txt'), texte);

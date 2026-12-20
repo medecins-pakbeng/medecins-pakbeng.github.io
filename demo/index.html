@@ -8767,7 +8767,9 @@ async function partagerFichiers(fichiers) {
   if (!partageFichiersPossible()) return 'impossible';
   try {
     const f = fichiers.filter(x => navigator.canShare({ files: [x] }));
-    await navigator.share({ files: f, title: 'Sauvegarde — Les Médecins de Pakbeng', text: `Sauvegarde du ${new Date().toLocaleDateString('fr-FR')}` });
+    // Ni titre ni texte : Drive sur Android prend le titre comme nom de fichier (constat du 20 déc. 2026 :
+    // toutes les sauvegardes s'appelaient « Sauvegarde — Les Médecins de Pakbeng », sans date ni provenance)
+    await navigator.share({ files: f });
     return 'ok';
   } catch(e) {
     return e && e.name === 'AbortError' ? 'annule' : 'impossible';
