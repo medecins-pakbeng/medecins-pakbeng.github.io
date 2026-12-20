@@ -2154,7 +2154,7 @@ button[onclick^="supprimerItem"], .btn-sortir-lot, #missionBadge button {
       <option value="commander">⚡ À commander</option>
     </select>
     <button class="btn btn-secondary" style="flex:none;padding:9px 12px;font-size:.82rem" onclick="chargerStock()">🔄 Actualiser</button>
-    <button class="btn btn-export" style="flex:none;padding:9px 12px;font-size:.82rem" onclick="exporterExcel()">📥 Exporter</button>
+    <button class="btn btn-export" style="flex:none;padding:9px 12px;font-size:.82rem" onclick="exporterFichierPharmacie()" title="Stock, proposition de commande et fiche médicaments (Excel)">📥 Exporter (.xlsx)</button>
   </div>
 
   <div id="stockResultCount" style="font-size:.75rem;color:var(--brun-clair);margin-bottom:6px;text-align:right"></div>
@@ -7183,6 +7183,14 @@ async function importerStockInitial(input) {
     const col  = (motif) => head.findIndex(c => c.startsWith(motif));
     const cDci = col('DCI'), cNc = col('NOM COMMERCIAL'), cDose = col('DOSE'), cForme = col('FORME'),
           cStock = col('STOCK DEBUT'), cPer = col('DATE DE P');
+    // Colonnes de prix facultatives (demande de la pharmacienne, 20 déc. 2026) : elles remplissent la fiche médicaments
+    const cPrixFR = [col('PRIX FR'), col('PRIX EN FRANCE'), col('PRIX €')].find(c => c >= 0) ?? -1;
+    const cPrixLAK = [col('PRIX LAO'), col('PRIX AU LAOS'), col('PRIX KIP'), col('PRIX LAK')].find(c => c >= 0) ?? -1;
+    // Texte : « 0,25 € », « 1 500 kips », « 12.000 » (kips : le point sépare les milliers)
+    const lirePrix = (v, kips) => { if (typeof v === 'number') return v >= 0 ? v : null;
+      let t = _sp(v).replace(/[^\d,.]/g, ''); if (kips) t = t.replace(/\.(?=\d{3}(\D|$))/g, '');
+      const n = parseFloat(t.replace(',', '.')); return t && !isNaN(n) && n >= 0 ? n : null; };
+    const prixImport = {};   // molécule → { prixFR, prixLAK } (dernière valeur lue)
     if ([cDci, cDose, cForme, cStock, cPer].some(c => c < 0)) {
       toast('❌ Colonnes attendues : DCI, DOSE, FORME, STOCK DEBUT DE MISSION, DATE DE PÉREMPTION', 'error'); return;
     }
@@ -7201,13 +7209,25 @@ async function importerStockInitial(input) {
       lotsImport[k].quantite += qty;
       const nc = cNc >= 0 ? _sp(r[cNc]) : '';
       if (nc && !lotsImport[k].nomCommercial.includes(nc)) lotsImport[k].nomCommercial.push(nc);
+      const pFR = cPrixFR >= 0 ? lirePrix(r[cPrixFR]) : null, pLAK = cPrixLAK >= 0 ? lirePrix(r[cPrixLAK], true) : null;
+      if (pFR != null) (prixImport[molecule] = prixImport[molecule] || {}).prixFR = Math.round(pFR * 100) / 100;
+      if (pLAK != null) (prixImport[molecule] = prixImport[molecule] || {}).prixLAK = Math.round(pLAK);
     }
     const entrees = Object.values(lotsImport);
     if (!entrees.length) { toast('❌ Aucune ligne de médicament trouvée', 'error'); return; }
 
     // Remplacer le stock initial existant ?
     const existants = (await dbGetAll('receptions')).filter(r => String(r.fournisseur || '').startsWith('Stock initial'));
+    // Prix : une valeur du fichier remplace celle de la fiche ; une case vide ne change rien
+    const fichesAvant = {}; (await dbGetAll('stock_config')).forEach(c => { fichesAvant[c.molecule] = c; });
+    const fichesPrix = []; let nbPrix = 0;
+    Object.entries(prixImport).forEach(([mol, p]) => {
+      const cfg = { molecule: mol, ...(fichesAvant[mol] || {}) }; let change = false;
+      for (const k of ['prixFR', 'prixLAK']) if (p[k] != null && cfg[k] !== p[k]) { cfg[k] = p[k]; nbPrix++; change = true; }
+      if (change) fichesPrix.push(cfg);
+    });
     let msg = `Importer le stock initial depuis « ${file.name} » ?\n\n${entrees.length} lots trouvés.`;
+    if (nbPrix) msg += `\n\n${nbPrix} prix (France ou Laos) seront mis à jour dans la fiche médicaments, pour ${fichesPrix.length} médicament(s).`;
     if (existants.length) msg += `\n\nLe stock initial actuel (${existants.length} lots) sera REMPLACÉ. Les réceptions saisies à la main sont conservées.`;
     if (!(await confirmer(msg, { titre: 'Importer le stock initial ?', ok: 'Importer', danger: existants.length > 0 }))) return;
 
@@ -7221,12 +7241,14 @@ async function importerStockInitial(input) {
     entrees.forEach((e, i) => ops.push({ store: 'receptions', type: 'add', valeur: {
       molecule: e.molecule, date: dateAujourdhui(), lot: e.lot || 'Stock initial', datePeremption: e.datePeremption || '', quantite: e.quantite || 0,
       fournisseur: 'Stock initial — ' + file.name, nomCommercial: e.nomCommercial.join(', '), createdAt: new Date(base + i).toISOString() } }));
+    fichesPrix.forEach(cfg => ops.push({ store: 'stock_config', type: 'put', valeur: cfg }));
     ops.push({ store: 'parametres', type: 'put', valeur: { cle: CLE_STOCK_INITIAL, valeur: quand } });
     try { await ecrireEnBloc(ops); }
     catch(e) { console.error(e); toast('❌ Import interrompu : rien n\'a été modifié, le stock initial précédent est intact', 'error'); return; }
     try { localStorage.setItem('stock_initial_charge', quand); } catch(e) {}
     if (nouveaux.length) await rechargerCombosMolecules();
-    toast(`✅ ${entrees.length} lots importés` + (nouveaux.length ? ` · ${nouveaux.length} nouveaux médicaments ajoutés à la liste` : ''), 'success');
+    fichesPrix.forEach(cfg => { _stockConfigs[cfg.molecule] = cfg; });
+    toast(`✅ ${entrees.length} lots importés` + (nouveaux.length ? ` · ${nouveaux.length} nouveaux médicaments ajoutés à la liste` : '') + (nbPrix ? ` · ${nbPrix} prix mis à jour` : ''), 'success');
     try { await chargerStock(); } catch(e) {}
   } catch(e) {
     console.error(e);
@@ -7240,18 +7262,10 @@ async function importerStockInitial(input) {
 // ═══════════════════════════════════════════════════════════════════
 let _commandeData = []; // cache pour export et filtre
 
-async function chargerCommande() {
-  const [recs, sorts, configs] = await Promise.all([
-    dbGetAll('receptions'), dbGetAll('sorties'), dbGetAll('stock_config')
-  ]);
-  const consults = await dbGetAll('consultations');
-
-  // Stock disponible par molécule (moteur de stock, hors lots périmés)
-  const moteur = await calculerStock();
-
-  // Filtrer les molécules nécessitant une commande
-  _commandeData = [];
-  _stockConfigs = {}; configs.forEach(c => { _stockConfigs[c.molecule] = c; });
+// Proposition de commande : médicaments suivis dont le stock disponible (hors périmés) est au seuil minimal ou dessous.
+// Triée par urgence, puis par ordre alphabétique (écran, export de la commande, fichier pharmacie).
+function donneesCommande(configs, moteur) {
+  const lignes = [];
   configs.forEach(cfg => {
     const mol  = cfg.molecule;
     const sMin = cfg.stockMinimal;
@@ -7263,7 +7277,7 @@ async function chargerCommande() {
 
     if (stock <= sMin) {
       const aCommander = sCon != null ? Math.max(sCon - stock, 0) : null;
-      _commandeData.push({
+      lignes.push({
         molecule:    mol,
         stock,
         stockMin:    sMin,
@@ -7279,9 +7293,24 @@ async function chargerCommande() {
 
   // Trier par urgence, puis par ordre alphabétique dans chaque groupe (retour de la pharmacienne, 20 déc. 2026)
   const ordreUrgence = { critique: 0, haute: 1, normale: 2 };
-  _commandeData.sort((a, b) =>
+  lignes.sort((a, b) =>
     (ordreUrgence[a.urgence] - ordreUrgence[b.urgence]) || a.molecule.localeCompare(b.molecule, 'fr')
   );
+  return lignes;
+}
+
+async function chargerCommande() {
+  const [recs, sorts, configs] = await Promise.all([
+    dbGetAll('receptions'), dbGetAll('sorties'), dbGetAll('stock_config')
+  ]);
+  const consults = await dbGetAll('consultations');
+
+  // Stock disponible par molécule (moteur de stock, hors lots périmés)
+  const moteur = await calculerStock();
+
+  // Filtrer les molécules nécessitant une commande
+  _stockConfigs = {}; configs.forEach(c => { _stockConfigs[c.molecule] = c; });
+  _commandeData = donneesCommande(configs, moteur);
 
   // KPIs
   const nbCritique = _commandeData.filter(d => d.urgence === 'critique').length;
@@ -7392,11 +7421,30 @@ async function exporterCommande() {
   const date    = new Date().toLocaleDateString('fr-FR');
 
   // Récupérer les quantités ajustées depuis les inputs
-  const rows = _commandeData.map(d => {
+  const rows = lignesExcelCommande(_commandeData, d => {
     const input = document.querySelector(`input[data-mol="${d.molecule.replace(/"/g, '\\"')}"]`);
-    const qte   = input ? parseInt(input.value) || d.aCommander || 0 : (d.aCommander || 0);
+    return input ? parseInt(input.value) || d.aCommander || 0 : (d.aCommander || 0);
+  }, date, mission);
+
+  const wb  = XLSX.utils.book_new();
+  const ws  = XLSX.utils.json_to_sheet(rows);
+
+  // Largeurs de colonnes
+  ws['!cols'] = LARGEURS_COMMANDE;
+
+  XLSX.utils.book_append_sheet(wb, ws, 'Commande');
+  const nomFichier = `Commande_${(mission?.numero || 'stock').replace(/\s+/g, '_')}_${dateAujourdhui()}.xlsx`;
+  XLSX.writeFile(wb, nomFichier, OPT_XLSX);
+  toast('✅ Liste de commande exportée', 'success');
+}
+
+const LARGEURS_COMMANDE = [{ wch: 50 }, { wch: 22 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 14 }, { wch: 12 }, { wch: 14 }];
+function lignesExcelCommande(data, qteDe, date, mission) {
+  return data.map(d => {
+    const qte = qteDe(d);
     return {
       'Molécule':         d.molecule,
+      'Nom commercial':   princepsDe(d.molecule),
       'Stock disponible (hors périmés)': d.stock,
       'Seuil minimal':    d.stockMin,
       'Stock confort':    d.stockConfort != null ? d.stockConfort : '',
@@ -7411,17 +7459,76 @@ async function exporterCommande() {
       'Mission':          mission?.numero || '',
     };
   });
+}
 
-  const wb  = XLSX.utils.book_new();
-  const ws  = XLSX.utils.json_to_sheet(rows);
+// ═══════════════════════════════════════════════════════════════════
+// FICHIER PHARMACIE (.xlsx) : stock, proposition de commande et fiche médicaments dans un seul fichier
+// (demande de la pharmacienne, 20 déc. 2026). Exporté par le bouton « Exporter » de la page Stock.
+// Les consultations restent dans l'export des statistiques (Rapports).
+// ═══════════════════════════════════════════════════════════════════
+const LIB_STATUT_LOT = { perime: 'Périmé', bientot: 'Périme dans moins de 2 mois', ok: 'OK', sansdate: 'Sans date de péremption', averifier: 'Date à vérifier', regulariser: 'À régulariser' };
+async function genererFichierPharmacie() {
+  if (!(await chargerXLSX())) throw new Error('XLSX indisponible');
+  const [configs, moteur, liste] = await Promise.all([dbGetAll('stock_config'), calculerStock(), getParam('molecules', REF.molecules)]);
+  _stockConfigs = {}; configs.forEach(c => { _stockConfigs[c.molecule] = c; });
+  const fiche = m => _stockConfigs[m] || {};
+  const arrondi = (v, d) => v == null ? '' : Math.round(v * 10 ** d) / 10 ** d;
+  const molecules = [...new Set([...liste, ...Object.keys(moteur)])].sort((a, b) => a.localeCompare(b, 'fr'));
+  const mission = getMissionActive(), date = new Date().toLocaleDateString('fr-FR');
 
-  // Largeurs de colonnes
-  ws['!cols'] = [{ wch: 50 }, { wch: 14 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 16 }, { wch: 14 }, { wch: 12 }, { wch: 14 }];
+  // Onglet Stock : un lot par ligne (lots vides omis) ; un médicament sans stock garde une ligne à 0
+  const rowsStock = [];
+  let totFR = 0, totLAK = 0;
+  molecules.forEach(mol => {
+    const f = fiche(mol);
+    const lots = Object.values(moteur[mol] || {}).filter(l => l.restant !== 0)
+      .sort((a, b) => String(a.datePeremption || '9999').localeCompare(String(b.datePeremption || '9999')));
+    const ligne = (l) => {
+      const q = l ? l.restant : 0, compte = l && l.statut !== 'perime';
+      const vFR = f.prixFR != null ? q * f.prixFR : null, vLAK = f.prixLAK != null ? q * f.prixLAK : null;
+      if (compte && vFR != null) totFR += vFR;
+      if (compte && vLAK != null) totLAK += vLAK;
+      return {
+        'Molécule': mol, 'Nom commercial': f.princeps || '', 'Unité': f.unite || 'unité', 'Suivi': f.suivi === false ? 'Non' : 'Oui',
+        'Lot': l ? l.lot : '—', 'Date de péremption': l ? (l.datePeremption || '') : '', 'Statut': l ? (LIB_STATUT_LOT[l.statut] || '') : 'Pas de stock',
+        'Quantité': q,
+        'Prix unitaire France (€)': f.prixFR ?? '', 'Valeur France (€)': vFR == null ? '' : arrondi(vFR, 2),
+        'Prix unitaire Laos (kips)': f.prixLAK ?? '', 'Valeur Laos (kips)': vLAK == null ? '' : Math.round(vLAK),
+      };
+    };
+    if (lots.length) lots.forEach(l => rowsStock.push(ligne(l))); else rowsStock.push(ligne(null));
+  });
+  rowsStock.push({ 'Molécule': 'TOTAL (hors lots périmés)', 'Valeur France (€)': arrondi(totFR, 2), 'Valeur Laos (kips)': Math.round(totLAK) });
 
-  XLSX.utils.book_append_sheet(wb, ws, 'Commande');
-  const nomFichier = `Commande_${(mission?.numero || 'stock').replace(/\s+/g, '_')}_${dateAujourdhui()}.xlsx`;
-  XLSX.writeFile(wb, nomFichier, OPT_XLSX);
-  toast('✅ Liste de commande exportée', 'success');
+  // Onglet Commande : même contenu que l'écran « Proposition de commande » (quantités proposées)
+  const rowsCmd = lignesExcelCommande(donneesCommande(configs, moteur), d => d.aCommander || 0, date, mission);
+
+  // Onglet Fiche médicaments
+  const rowsFiche = molecules.map(mol => { const f = fiche(mol); return {
+    'Molécule': mol, 'Nom commercial': f.princeps || '', 'Unité': f.unite || 'unité', 'Suivi': f.suivi === false ? 'Non' : 'Oui',
+    'Stock minimal': f.stockMinimal ?? '', 'Stock confort': f.stockConfort ?? '',
+    'Prix unitaire France (€)': f.prixFR ?? '', 'Prix unitaire Laos (kips)': f.prixLAK ?? '',
+    'Stock disponible (hors périmés)': stockDisponible(moteur[mol]),
+  }; });
+
+  const wb = XLSX.utils.book_new();
+  const ajouter = (rows, nom, largeurs) => { const ws = feuilleExcel(rows); ws['!cols'] = largeurs; XLSX.utils.book_append_sheet(wb, ws, nom); };
+  ajouter(rowsStock, 'Stock', [{ wch: 50 }, { wch: 22 }, { wch: 10 }, { wch: 6 }, { wch: 16 }, { wch: 14 }, { wch: 26 }, { wch: 10 }, { wch: 14 }, { wch: 14 }, { wch: 16 }, { wch: 16 }]);
+  ajouter(rowsCmd.length ? rowsCmd : [{ 'Molécule': 'Aucune molécule à commander' }], 'Commande', LARGEURS_COMMANDE);
+  ajouter(rowsFiche, 'Fiche médicaments', [{ wch: 50 }, { wch: 22 }, { wch: 10 }, { wch: 6 }, { wch: 12 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 14 }]);
+  return wb;
+}
+function nomFichierPharmacie() { return `${prefixeFichier()}_stock_${horodatageFichier()}.xlsx`; }
+async function exporterFichierPharmacie() {
+  toast('⏳ Préparation du fichier stock…', 'success');
+  try {
+    const wb = await genererFichierPharmacie();
+    XLSX.writeFile(wb, nomFichierPharmacie(), OPT_XLSX);
+    toast('✅ Fichier stock téléchargé (stock, commande, fiche médicaments)', 'success');
+  } catch(e) {
+    console.error(e);
+    toast(e.message === 'XLSX indisponible' ? MSG_SANS_RESEAU : '❌ Erreur lors de l\'export du stock', 'error');
+  }
 }
 
 
