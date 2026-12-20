@@ -10,7 +10,7 @@ const attente = ms => new Promise(r => setTimeout(r, ms));
   // ── Tablette (menu de partage simulé, comme sur Android)
   const t = await R.appareil(b, 'tablette', true);
   await t.evaluate(() => {
-    navigator.canShare = o => !!(o && o.files); window.__partages = [];
+    navigator.canShare = o => !!(o && o.files) && o.files.every(f => f.type !== 'application/json' && !/\.json$/i.test(f.name)); window.__partages = [];   // comme Chrome sur Android : pas de .json
     navigator.share = async o => { window.__partages.push(o.files.map(f => f.name.replace(/_\d{4}-\d{2}-\d{2}_\d{2}h\d{2}/, ''))); };
   });
   // Libellé de l'accueil selon l'ancienneté de la dernière sauvegarde

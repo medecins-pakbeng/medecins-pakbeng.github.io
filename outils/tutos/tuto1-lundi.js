@@ -54,7 +54,7 @@ const { demarrer, E, OX, OY, Z } = require('./commun');
   // Choix du fichier (sélecteur Android, non filmable ici : carton explicatif)
   await carton(`<div class="petit">📁 La liste des fichiers s'ouvre</div>
     <div class="sous" style="margin-top:26px">Allez dans le <b>Drive partagé</b><br>et choisissez le fichier le <b>plus récent</b> :</div>
-    <div class="fichier">Pakbeng_pharmacie_…json</div>
+    <div class="fichier">Pakbeng_pharmacie_…</div>
     <div class="sous" style="font-size:23px;opacity:.85;margin-top:10px">(et non un fichier « Pakbeng_tablette_… »)</div>`);
   await attendre(6000); await photo('fichier');
   await fc.setFiles(cheminFichier);

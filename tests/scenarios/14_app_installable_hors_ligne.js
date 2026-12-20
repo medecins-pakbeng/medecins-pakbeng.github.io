@@ -24,7 +24,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '
   await ctx.setOffline(true); await p.reload(); await p.waitForTimeout(3000);
   console.log('Hors ligne :', JSON.stringify(await p.evaluate(async () => ({ consultations: (await dbGetAll('consultations')).length, excel: await chargerXLSX() }))));
   const part = await p.evaluate(async () => {
-    navigator.canShare = o => !!(o && o.files); window.__partage = null;
+    navigator.canShare = o => !!(o && o.files) && o.files.every(f => f.type !== 'application/json' && !/\.json$/i.test(f.name)); window.__partage = null;   // comme Chrome sur Android
     navigator.share = async o => { window.__partage = o.files.map(f => f.name.replace(/_\d{4}-\d{2}-\d{2}_\d{2}h\d{2}/, '')); };
     _driveDirectoryHandle = null; _dossierAutorise = false; await exporterVersDrive(); return window.__partage;
   });

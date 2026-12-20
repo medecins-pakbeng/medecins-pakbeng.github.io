@@ -84,8 +84,8 @@ remplacer("    if (data.demo) {\n      toast('❌ Sauvegarde de la version d\\'E
   "    if (data.appName === 'MedecinsPakbeng' && !data.demo) {\n      toast('❌ Sauvegarde de la VRAIE application : elle ne s\\'ouvre pas dans la version d\\'entraînement', 'error');");
 
 // 3 bis. Tutos vidéo : un bouton aux trois endroits concernés (la vidéo s'ouvre dans une fenêtre de la démo)
-remplacer('<input type="file" id="repriseJSONFile" accept=".json" style="display:none" onchange="reprendreSauvegarde(this)">',
-  '<input type="file" id="repriseJSONFile" accept=".json" style="display:none" onchange="reprendreSauvegarde(this)">\n' +
+remplacer('<input type="file" id="repriseJSONFile" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="reprendreSauvegarde(this)">',
+  '<input type="file" id="repriseJSONFile" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="reprendreSauvegarde(this)">\n' +
   '  <button class="btn-tuto" onclick="ouvrirTuto(\'lundi\')">▶ Tuto vidéo : le lundi matin (1 min)</button>');
 remplacer('<span id="consultTitre">Enregistrer une consultation</span>',
   '<span id="consultTitre">Enregistrer une consultation</span>\n    <button class="btn-tuto" onclick="ouvrirTuto(\'consultation\')">▶ Tuto vidéo</button>');

@@ -1688,7 +1688,7 @@ button[onclick^="supprimerItem"], .btn-sortir-lot, #missionBadge button {
       💾 Sauvegarder
     </button>
     <div id="driveInfo" style="font-size:.72rem;color:var(--texte-doux);margin-top:6px;padding:0 2px">
-      Envoie la sauvegarde (.json) dans le Drive de l'association, par le menu de partage
+      Envoie la sauvegarde dans le Drive de l'association, par le menu de partage
     </div>
   </div>
 
@@ -1696,7 +1696,7 @@ button[onclick^="supprimerItem"], .btn-sortir-lot, #missionBadge button {
   <button class="btn" style="width:100%;background:var(--vert);color:#fff;font-weight:800" onclick="document.getElementById('repriseJSONFile').click()">
     🔁 Reprendre les données d'une sauvegarde
   </button>
-  <input type="file" id="repriseJSONFile" accept=".json" style="display:none" onchange="reprendreSauvegarde(this)">
+  <input type="file" id="repriseJSONFile" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="reprendreSauvegarde(this)">
   <button class="btn-tuto" onclick="ouvrirTuto('lundi')">▶ Tuto vidéo : le lundi matin (1 min)</button>
   <button class="btn btn-secondary" id="btnAnnulerReprise" style="display:none;width:100%;margin-top:8px" onclick="annulerDerniereReprise()">↩ Annuler la dernière reprise</button>
   <div style="margin-top:8px;font-size:.72rem;color:var(--brun-clair);padding:8px 12px;background:var(--sable-fonce);border-radius:7px;line-height:1.5">
@@ -1734,7 +1734,7 @@ button[onclick^="supprimerItem"], .btn-sortir-lot, #missionBadge button {
       <strong>Restaurer .json</strong> ne fait qu'<strong>ajouter</strong> ce qui manque : à réserver à un appareil vide. Sinon, utilisez « Reprendre les données ».
     </div>
   </details>
-  <input type="file" id="importJSONFile" accept=".json" style="display:none" onchange="importerJSON(this)">
+  <input type="file" id="importJSONFile" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="importerJSON(this)">
   <input type="file" id="importStockFile" accept=".xlsx" style="display:none" onchange="importerStockInitial(this)">
   <div style="margin-top:10px;font-size:.75rem;color:var(--texte-doux);text-align:center;padding-bottom:4px;">
     Données stockées dans cet appareil · Sauvegardez chaque soir
@@ -8749,8 +8749,14 @@ async function proposerRestaurationApresReinit() {
 }
 
 // ── Partage de la sauvegarde (menu de partage Android : Drive, e-mail, WhatsApp…) ──
+// Chrome sur Android refuse de partager un fichier .json (application/json n'est pas dans sa liste de types
+// autorisés) : la sauvegarde est partagée en .txt (text/plain), avec exactement le même contenu.
+// « Reprendre » et « Restaurer » acceptent les deux (constat sur la tablette du dispensaire, 20 déc. 2026).
+function fichierSauvegardePartage(blob, nomJSON) {
+  return new File([blob], nomJSON.replace(/\.json$/i, '.txt'), { type: 'text/plain' });
+}
 function partageFichiersPossible() {
-  try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['{}'], 'test.json', { type: 'application/json' })] })); }
+  try { return !!(navigator.canShare && navigator.canShare({ files: [new File(['{}'], 'test.txt', { type: 'text/plain' })] })); }
   catch(e) { return false; }
 }
 async function partagerFichiers(fichiers) {
@@ -9192,7 +9198,7 @@ function dossierUtilisable() {
 }
 
 // « Sauvegarder » : le seul geste de sauvegarde (accueil, Export & Import, Paramètres).
-// Envoie la sauvegarde complète (.json) — c'est ce fichier que la pharmacienne reprend. Pas d'Excel.
+// Envoie la sauvegarde complète (.json ; .txt par le menu de partage) — c'est ce fichier que la pharmacienne reprend. Pas d'Excel.
 async function exporterVersDrive() {
   toast('⏳ Préparation de la sauvegarde…', 'success');
   try {
@@ -9215,16 +9221,20 @@ async function exporterVersDrive() {
       }
     }
 
-    // 2. Menu de partage (tablette Android : Drive, e-mail…)
+    // 2. Menu de partage (tablette Android : Drive, e-mail…), fichier .txt
     if (partageFichiersPossible()) {
-      const r = await partagerFichiers([new File([blobJSON], nomJSON, { type: 'application/json' })]);
+      const r = await partagerFichiers([fichierSauvegardePartage(blobJSON, nomJSON)]);
       if (r === 'ok') { marquerExport(); majEtatProtection(); toast('✅ Sauvegarde partagée', 'success'); return; }
       if (r === 'annule') { toast('Partage annulé : aucune sauvegarde envoyée', 'error'); return; }
     }
-    // 3. Sinon : téléchargement
+    // 3. Sinon : téléchargement. Sur la tablette, le dire clairement : la sauvegarde n'est PAS dans le Drive.
     telechargerBlob(blobJSON, nomJSON);
     marquerExport(); majEtatProtection();
-    toast('✅ Sauvegarde téléchargée', 'success');
+    if (roleAppareil() === 'tablette') {
+      await boiteDialogue({ titre: '⚠ Sauvegarde téléchargée, pas envoyée dans le Drive',
+        message: `Le menu de partage ne s'est pas ouvert. La sauvegarde « ${nomJSON} » est dans la tablette (dossier Téléchargements), mais PAS dans le Drive.\n\nPour la mettre dans le Drive :\n1. Ouvrir l'application Drive → dossier MedecinsPakbeng\n2. Toucher + → Importer\n3. Téléchargements → choisir ce fichier`,
+        ok: 'Compris', annuler: false });
+    } else toast('✅ Sauvegarde téléchargée', 'success');
   } catch(e) {
     console.error(e);
     toast('❌ Erreur pendant la sauvegarde', 'error');
@@ -9260,7 +9270,8 @@ function majBoutonDrive() {
   if (!info) return;
   if (dossierUtilisable() && _dossierAutorise) info.textContent = `Enregistre la sauvegarde (.json) dans le dossier « ${_driveDirectoryHandle.name} »`;
   else if (dossierUtilisable()) info.textContent = `Dossier « ${_driveDirectoryHandle.name} » en pause : « Sauvegarder » le réactive`;
-  else if (partageFichiersPossible()) info.textContent = 'Envoie la sauvegarde (.json) dans le Drive de l\'association, par le menu de partage';
+  else if (partageFichiersPossible()) info.textContent = 'Envoie la sauvegarde dans le Drive de l\'association, par le menu de partage';
+  else if (roleAppareil() === 'tablette') info.textContent = '⚠ Partage impossible sur ce navigateur : la sauvegarde est téléchargée dans la tablette, à mettre dans le Drive à la main';
   else info.textContent = 'Télécharge la sauvegarde (.json) dans cet appareil';
 }
 
